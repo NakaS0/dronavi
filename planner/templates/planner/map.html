@@ -1,0 +1,157 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>飛行安全確認 兼 旅程プランナー</title>
+    <link
+        rel="stylesheet"
+        href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin=""
+    >
+    <style>
+        :root {
+            --bg: #f3efe6;
+            --panel: rgba(255, 251, 245, 0.95);
+            --line: #d0c3ae;
+            --text: #1d2a2f;
+            --accent: #1f6f78;
+            --accent-strong: #12464d;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: "Yu Gothic", "Hiragino Sans", sans-serif;
+            color: var(--text);
+            background:
+                radial-gradient(circle at top left, rgba(31, 111, 120, 0.18), transparent 35%),
+                linear-gradient(135deg, #f7f3ec, var(--bg));
+        }
+        .layout {
+            display: grid;
+            grid-template-columns: minmax(320px, 420px) 1fr;
+            min-height: 100vh;
+        }
+        .panel {
+            padding: 24px;
+            background: var(--panel);
+            border-right: 1px solid var(--line);
+            backdrop-filter: blur(10px);
+        }
+        .eyebrow {
+            display: inline-block;
+            margin-bottom: 10px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            background: rgba(31, 111, 120, 0.12);
+            color: var(--accent-strong);
+            font-size: 0.85rem;
+        }
+        .panel h1 {
+            margin: 0 0 8px;
+            font-size: 1.7rem;
+        }
+        .panel p {
+            margin: 0 0 20px;
+            line-height: 1.6;
+        }
+        .field {
+            display: grid;
+            gap: 6px;
+            margin-bottom: 14px;
+        }
+        .field input, .field textarea {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: white;
+            font: inherit;
+        }
+        .actions {
+            display: flex;
+            gap: 10px;
+            margin: 18px 0;
+            flex-wrap: wrap;
+        }
+        .actions button {
+            border: 0;
+            border-radius: 999px;
+            padding: 11px 16px;
+            font: inherit;
+            cursor: pointer;
+            color: white;
+            background: var(--accent);
+        }
+        .actions button.secondary {
+            background: var(--accent-strong);
+        }
+        .hint {
+            margin: 0 0 14px;
+            font-size: 0.92rem;
+            color: #4f5d62;
+        }
+        .result {
+            padding: 14px;
+            border-radius: 12px;
+            background: white;
+            border: 1px solid var(--line);
+            white-space: pre-wrap;
+            min-height: 160px;
+            overflow: auto;
+        }
+        #map {
+            height: 100vh;
+            width: 100%;
+        }
+        @media (max-width: 920px) {
+            .layout { grid-template-columns: 1fr; }
+            .panel { border-right: 0; border-bottom: 1px solid var(--line); }
+            #map { height: 60vh; }
+        }
+    </style>
+</head>
+<body>
+    {{ default_center|json_script:"default-center" }}
+    {{ map_config|json_script:"map-config" }}
+
+    <div class="layout">
+        <section class="panel">
+            <span class="eyebrow">Django + Leaflet + TypeScript</span>
+            <h1>飛行安全確認 兼 旅程プランナー</h1>
+            <p>地図を見ながら、ルート候補と DID 地区判定を確認できます。UI ロジックは TypeScript ソースから管理しやすい形に切り出しています。</p>
+
+            <form id="route-form">
+                {% csrf_token %}
+                <div class="field">
+                    <label for="origin">出発地</label>
+                    <input id="origin" name="origin" value="東京駅" required>
+                </div>
+                <div class="field">
+                    <label for="destination">目的地</label>
+                    <input id="destination" name="destination" value="富士山五合目" required>
+                </div>
+                <div class="field">
+                    <label for="waypoints">経由スポット</label>
+                    <textarea id="waypoints" name="waypoints" rows="4" placeholder="1行に1地点ずつ入力"></textarea>
+                </div>
+                <p class="hint">Google Maps API キー未設定でも画面は表示されます。ルート検索時だけ API 応答を確認します。</p>
+                <div class="actions">
+                    <button type="submit">ルート検索</button>
+                    <button class="secondary" type="button" id="did-check">地図中心でDID判定</button>
+                </div>
+            </form>
+
+            <div id="result" class="result">API結果をここに表示します。</div>
+        </section>
+
+        <div id="map"></div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="{% static 'planner/js/map.js' %}"></script>
+</body>
+</html>
