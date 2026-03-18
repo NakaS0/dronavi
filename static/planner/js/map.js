@@ -17,7 +17,10 @@ function getResultBox() {
     }
     return element;
 }
-async function postDirections(config, resultBox) {
+function toLeafletCoordinates(points) {
+    return points.map((point) => [point.lat, point.lng]);
+}
+async function postDirections(config, map, resultBox, routeLine) {
     const origin = document.getElementById("origin").value.trim();
     const destination = document.getElementById("destination").value.trim();
     const waypoints = document.getElementById("waypoints").value
@@ -35,6 +38,21 @@ async function postDirections(config, resultBox) {
     });
     const data = (await response.json());
     resultBox.textContent = JSON.stringify(data, null, 2);
+    routeLine?.remove();
+    const routePath = data.route_path ?? [];
+    if (!response.ok || routePath.length === 0) {
+        return null;
+    }
+    const coordinates = toLeafletCoordinates(routePath);
+    const nextRouteLine = L.polyline(coordinates, {
+        color: "#1f6f78",
+        weight: 5,
+        opacity: 0.88,
+    }).addTo(map);
+    map.fitBounds(L.latLngBounds(coordinates), {
+        padding: [24, 24],
+    });
+    return nextRouteLine;
 }
 async function checkDidArea(config, map, resultBox) {
     const center = map.getCenter();
@@ -58,6 +76,7 @@ function initializeMap() {
     }).addTo(map);
     const marker = L.marker([defaultCenter.lat, defaultCenter.lng]).addTo(map);
     marker.bindPopup("初期表示地点").openPopup();
+    let routeLine = null;
     map.on("moveend", () => {
         const center = map.getCenter();
         marker.setLatLng(center);
@@ -65,7 +84,7 @@ function initializeMap() {
     const routeForm = document.getElementById("route-form");
     routeForm?.addEventListener("submit", async (event) => {
         event.preventDefault();
-        await postDirections(mapConfig, resultBox);
+        routeLine = await postDirections(mapConfig, map, resultBox, routeLine);
     });
     const didButton = document.getElementById("did-check");
     didButton?.addEventListener("click", async () => {

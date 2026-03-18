@@ -22,13 +22,17 @@ type DirectionsResponse = {
     status?: string;
     error?: string;
     error_message?: string;
+    route_path?: LatLng[];
     routes: unknown[];
 };
+
+type LeafletLatLngBounds = unknown;
 
 type LeafletMap = {
     setView: (coords: [number, number], zoom: number) => LeafletMap;
     on: (eventName: string, callback: () => void) => void;
     getCenter: () => LatLng;
+    fitBounds: (bounds: LeafletLatLngBounds, options?: { padding?: [number, number] }) => void;
 };
 
 type LeafletMarker = {
@@ -37,10 +41,17 @@ type LeafletMarker = {
     setLatLng: (coords: LatLng) => void;
 };
 
+type LeafletPolyline = {
+    addTo: (map: LeafletMap) => LeafletPolyline;
+    remove: () => void;
+};
+
 type LeafletNamespace = {
     map: (target: string) => LeafletMap;
     tileLayer: (url: string, options: Record<string, unknown>) => { addTo: (map: LeafletMap) => void };
     marker: (coords: [number, number]) => { addTo: (map: LeafletMap) => LeafletMarker };
+    polyline: (coords: [number, number][], options?: Record<string, unknown>) => LeafletPolyline;
+    latLngBounds: (coords: [number, number][]) => LeafletLatLngBounds;
 };
 
 declare const L: LeafletNamespace;
@@ -68,7 +79,16 @@ function getResultBox(): HTMLDivElement {
     return element;
 }
 
-async function postDirections(config: MapConfig, resultBox: HTMLDivElement): Promise<void> {
+function toLeafletCoordinates(points: LatLng[]): [number, number][] {
+    return points.map((point) => [point.lat, point.lng]);
+}
+
+async function postDirections(
+    config: MapConfig,
+    map: LeafletMap,
+    resultBox: HTMLDivElement,
+    routeLine: LeafletPolyline | null,
+): Promise<LeafletPolyline | null> {
     const origin = (document.getElementById("origin") as HTMLInputElement).value.trim();
     const destination = (document.getElementById("destination") as HTMLInputElement).value.trim();
     const waypoints = (document.getElementById("waypoints") as HTMLTextAreaElement).value
@@ -89,6 +109,26 @@ async function postDirections(config: MapConfig, resultBox: HTMLDivElement): Pro
 
     const data = (await response.json()) as DirectionsResponse;
     resultBox.textContent = JSON.stringify(data, null, 2);
+
+    routeLine?.remove();
+
+    const routePath = data.route_path ?? [];
+    if (!response.ok || routePath.length === 0) {
+        return null;
+    }
+
+    const coordinates = toLeafletCoordinates(routePath);
+    const nextRouteLine = L.polyline(coordinates, {
+        color: "#1f6f78",
+        weight: 5,
+        opacity: 0.88,
+    }).addTo(map);
+
+    map.fitBounds(L.latLngBounds(coordinates), {
+        padding: [24, 24],
+    });
+
+    return nextRouteLine;
 }
 
 async function checkDidArea(config: MapConfig, map: LeafletMap, resultBox: HTMLDivElement): Promise<void> {
@@ -119,6 +159,8 @@ function initializeMap(): void {
     const marker = L.marker([defaultCenter.lat, defaultCenter.lng]).addTo(map);
     marker.bindPopup("初期表示地点").openPopup();
 
+    let routeLine: LeafletPolyline | null = null;
+
     map.on("moveend", () => {
         const center = map.getCenter();
         marker.setLatLng(center);
@@ -127,7 +169,7 @@ function initializeMap(): void {
     const routeForm = document.getElementById("route-form");
     routeForm?.addEventListener("submit", async (event) => {
         event.preventDefault();
-        await postDirections(mapConfig, resultBox);
+        routeLine = await postDirections(mapConfig, map, resultBox, routeLine);
     });
 
     const didButton = document.getElementById("did-check");

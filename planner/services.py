@@ -8,6 +8,45 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 
 
+def decode_google_polyline(encoded: str) -> list[dict[str, float]]:
+    coordinates: list[dict[str, float]] = []
+    latitude = 0
+    longitude = 0
+    index = 0
+
+    while index < len(encoded):
+        shift = 0
+        result = 0
+        while True:
+            byte = ord(encoded[index]) - 63
+            index += 1
+            result |= (byte & 0x1F) << shift
+            shift += 5
+            if byte < 0x20:
+                break
+        latitude += ~(result >> 1) if result & 1 else result >> 1
+
+        shift = 0
+        result = 0
+        while True:
+            byte = ord(encoded[index]) - 63
+            index += 1
+            result |= (byte & 0x1F) << shift
+            shift += 5
+            if byte < 0x20:
+                break
+        longitude += ~(result >> 1) if result & 1 else result >> 1
+
+        coordinates.append(
+            {
+                "lat": latitude / 1e5,
+                "lng": longitude / 1e5,
+            }
+        )
+
+    return coordinates
+
+
 def _is_point_in_ring(latitude: float, longitude: float, ring: list[list[float]]) -> bool:
     inside = False
     point_x = longitude
@@ -54,7 +93,7 @@ def load_did_geojson(path: str | None = None) -> dict:
 def check_did_area(latitude: float, longitude: float, geojson_path: str | None = None) -> dict:
     """
     GeoJSON ベースの DID 判定雛形。
-    本番では国交省等の公式データを定期更新し、PostGIS へ取り込む構成が現実的です。
+    本番では公式データを定期更新し、PostGIS に取り込む構成が現実的です。
     """
     collection = load_did_geojson(geojson_path)
 
@@ -91,7 +130,7 @@ def fetch_google_directions(
 ) -> dict:
     """
     Google Maps Directions API 連携雛形。
-    エラーハンドリングとレスポンス整形だけ先に用意し、呼び出し側から非同期利用しやすくしています。
+    フロントで扱いやすいよう、overview polyline を座標列に展開して返します。
     """
     resolved_api_key = api_key or settings.GOOGLE_MAPS_API_KEY
     if not resolved_api_key:
@@ -99,6 +138,7 @@ def fetch_google_directions(
             "ok": False,
             "error": "GOOGLE_MAPS_API_KEY is not configured.",
             "routes": [],
+            "route_path": [],
         }
 
     params = {
@@ -118,12 +158,17 @@ def fetch_google_directions(
         with urlopen(request, timeout=15) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError) as exc:
-        return {"ok": False, "error": str(exc), "routes": []}
+        return {"ok": False, "error": str(exc), "routes": [], "route_path": []}
+
+    routes = payload.get("routes", [])
+    primary_route = routes[0] if routes else {}
+    overview_polyline = primary_route.get("overview_polyline", {}).get("points", "")
 
     return {
         "ok": payload.get("status") == "OK",
         "status": payload.get("status"),
         "error_message": payload.get("error_message", ""),
-        "routes": payload.get("routes", []),
+        "routes": routes,
+        "route_path": decode_google_polyline(overview_polyline) if overview_polyline else [],
         "geocoded_waypoints": payload.get("geocoded_waypoints", []),
     }
